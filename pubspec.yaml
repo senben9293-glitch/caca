@@ -1,0 +1,19 @@
+name: sms_bot_app
+description: Telegram bot ile SMS gonderme uygulamasi
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_send_sms: ^1.0.0
+  permission_handler: ^11.0.0
+  http: ^1.2.0
+  flutter_secure_storage: ^9.0.0
+  flutter_foreground_task: ^8.0.0
+
+flutter:
+  uses-material-design: true
