@@ -12,12 +12,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.3'
           channel: 'stable'
           cache: true
+
+      - name: Generate Android platform files
+        run: flutter create --platforms=android .
 
       - name: Install dependencies
         run: flutter pub get
