@@ -1,33 +1,271 @@
-import 'package:flutter/services.dart';
-import 'package:permission_handler/permission_handler.dart';
+name: Build APK
 
-class SmsService {
-  static const MethodChannel _channel = MethodChannel('sms_bot/native');
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
 
-  static Future<bool> requestPermission() async {
-    final status = await Permission.sms.request();
-    return status.isGranted;
-  }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-  static Future<bool> send(String phone, String message) async {
-    final granted = await Permission.sms.isGranted;
-    if (!granted) {
-      final requested = await Permission.sms.request();
-      if (!requested.isGranted) {
-        print('SMS permission denied');
-        return false;
-      }
-    }
-    try {
-      final result = await _channel.invokeMethod('sendSms', {
-        'phone': phone,
-        'message': message,
-      });
-      print('SMS sent: $phone, result: $result');
-      return result == true;
-    } catch (e) {
-      print('SMS send error: $e');
-      return false;
-    }
-  }
-}
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: 'stable'
+          cache: true
+
+      - name: Cache Gradle modules
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: gradle-modules-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-modules-
+
+      - name: Configure Gradle mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle << 'EOF'
+          def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def centralHosts = ['repo.maven.apache.org', 'repo1.maven.org']
+
+          def applyMirror = { RepositoryHandler repos ->
+              def centralRepos = repos.findAll {
+                  it instanceof MavenArtifactRepository && it.url?.host in centralHosts
+              }
+              if (repos.findByName('GoogleCentralMirror') == null) {
+                  def mirror = repos.maven {
+                      name = 'GoogleCentralMirror'
+                      url = mirrorUrl
+                  }
+                  repos.remove(mirror)
+                  repos.addFirst(mirror)
+              }
+              centralRepos.each { repos.remove(it) }
+              centralRepos.each { repos.add(it) }
+          }
+
+          beforeSettings { settings ->
+              applyMirror(settings.pluginManagement.repositories)
+              if (settings.pluginManagement.repositories.findByName('Gradle Central Plugin Repository') == null) {
+                  settings.pluginManagement.repositories.gradlePluginPortal()
+              }
+          }
+
+          settingsEvaluated { settings ->
+              applyMirror(settings.pluginManagement.repositories)
+              applyMirror(settings.dependencyResolutionManagement.repositories)
+          }
+
+          allprojects {
+              afterEvaluate {
+                  if (!buildscript.repositories.isEmpty()) {
+                      applyMirror(buildscript.repositories)
+                  }
+                  if (!repositories.isEmpty()) {
+                      applyMirror(repositories)
+                  }
+              }
+          }
+          EOF
+
+      - name: Regenerate Android platform files
+        run: |
+          rm -rf android
+          flutter create --platforms=android .
+
+      - name: Fix manifest to v2 embedding and add permissions
+        run: |
+          python3 - << 'EOF'
+          import xml.etree.ElementTree as ET
+          manifest = 'android/app/src/main/AndroidManifest.xml'
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          ns = '{http://schemas.android.com/apk/res/android}'
+
+          app = root.find('application')
+          app.set(ns + 'name', '${applicationName}')
+
+          existing_meta = {el.get(ns + 'name') for el in app.findall('meta-data')}
+          if 'flutterEmbedding' not in existing_meta:
+              ET.SubElement(app, 'meta-data', {
+                  ns + 'name': 'flutterEmbedding',
+                  ns + 'value': '2',
+              })
+
+          permissions = [
+              'android.permission.SEND_SMS',
+              'android.permission.RECEIVE_SMS',
+              'android.permission.INTERNET',
+              'android.permission.FOREGROUND_SERVICE',
+              'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
+              'android.permission.POST_NOTIFICATIONS',
+              'android.permission.WAKE_LOCK',
+              'android.permission.RECEIVE_BOOT_COMPLETED',
+              'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+          ]
+          existing_perm = {el.get(ns + 'name') for el in root.findall('uses-permission')}
+          for p in permissions:
+              if p not in existing_perm:
+                  ET.SubElement(root, 'uses-permission', {ns + 'name': p})
+
+          service = ET.Element('service', {
+              ns + 'name': 'com.pravera.flutter_foreground_task.service.ForegroundService',
+              ns + 'foregroundServiceType': 'dataSync',
+              ns + 'exported': 'false',
+              ns + 'stopWithTask': 'false',
+          })
+          app.append(service)
+
+          tree.write(manifest, encoding='utf-8', xml_declaration=True)
+          EOF
+
+      - name: Force fix MainActivity to v2 embedding
+        run: |
+          MAIN_ACTIVITY=$(find android/app/src/main -name "MainActivity.kt" -o -name "MainActivity.java" | head -1)
+          if [ -z "$MAIN_ACTIVITY" ]; then
+            mkdir -p android/app/src/main/kotlin/com/example/sms_bot_app
+            MAIN_ACTIVITY="android/app/src/main/kotlin/com/example/sms_bot_app/MainActivity.kt"
+          fi
+
+          PACKAGE_NAME=$(sed -n 's/^package \([a-zA-Z0-9_.]*\).*/\1/p' "$MAIN_ACTIVITY" | head -1)
+          PACKAGE_NAME=${PACKAGE_NAME:-com.example.sms_bot_app}
+          echo "Fixing $MAIN_ACTIVITY with package $PACKAGE_NAME"
+
+          if [[ "$MAIN_ACTIVITY" == *.kt ]]; then
+            cat > "$MAIN_ACTIVITY" << EOF
+          package $PACKAGE_NAME
+
+          import io.flutter.embedding.android.FlutterActivity
+
+          class MainActivity : FlutterActivity()
+          EOF
+          else
+            cat > "$MAIN_ACTIVITY" << EOF
+          package $PACKAGE_NAME;
+
+          import io.flutter.embedding.android.FlutterActivity;
+
+          public class MainActivity extends FlutterActivity {
+          }
+          EOF
+          fi
+
+      - name: Add native SMS channel to MainActivity
+        run: |
+          MAIN_ACTIVITY=$(find android/app/src/main -name "MainActivity.kt" -o -name "MainActivity.java" | head -1)
+          PACKAGE_NAME=$(sed -n 's/^package \([a-zA-Z0-9_.]*\).*/\1/p' "$MAIN_ACTIVITY" | head -1)
+          PACKAGE_NAME=${PACKAGE_NAME:-com.example.sms_bot_app}
+
+          if [[ "$MAIN_ACTIVITY" == *.kt ]]; then
+            cat > "$MAIN_ACTIVITY" << 'EOF'
+          package __PACKAGE_NAME__
+
+          import android.telephony.SmsManager
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+
+          class MainActivity : FlutterActivity() {
+              private val CHANNEL = "sms_bot/native"
+
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+                      .setMethodCallHandler { call, result ->
+                          if (call.method == "sendSms") {
+                              val phone = call.argument<String>("phone")
+                              val message = call.argument<String>("message")
+                              if (phone == null || message == null) {
+                                  result.error("INVALID_ARGS", "phone and message required", null)
+                                  return@setMethodCallHandler
+                              }
+                              try {
+                                  val smsManager = SmsManager.getDefault()
+                                  smsManager.sendTextMessage(phone, null, message, null, null)
+                                  result.success(true)
+                              } catch (e: Exception) {
+                                  result.error("SEND_FAILED", e.message, null)
+                              }
+                          } else {
+                              result.notImplemented()
+                          }
+                      }
+              }
+          }
+          EOF
+          else
+            cat > "$MAIN_ACTIVITY" << 'EOF'
+          package __PACKAGE_NAME__;
+
+          import android.telephony.SmsManager;
+          import io.flutter.embedding.android.FlutterActivity;
+          import io.flutter.embedding.engine.FlutterEngine;
+          import io.flutter.plugin.common.MethodChannel;
+
+          public class MainActivity extends FlutterActivity {
+              private static final String CHANNEL = "sms_bot/native";
+
+              @Override
+              public void configureFlutterEngine(FlutterEngine flutterEngine) {
+                  super.configureFlutterEngine(flutterEngine);
+                  new MethodChannel(flutterEngine.getDartExecutor().getBinaryMessenger(), CHANNEL)
+                      .setMethodCallHandler((call, result) -> {
+                          if ("sendSms".equals(call.method)) {
+                              String phone = call.argument("phone");
+                              String message = call.argument("message");
+                              if (phone == null || message == null) {
+                                  result.error("INVALID_ARGS", "phone and message required", null);
+                                  return;
+                              }
+                              try {
+                                  SmsManager smsManager = SmsManager.getDefault();
+                                  smsManager.sendTextMessage(phone, null, message, null, null);
+                                  result.success(true);
+                              } catch (Exception e) {
+                                  result.error("SEND_FAILED", e.getMessage(), null);
+                              }
+                          } else {
+                              result.notImplemented();
+                          }
+                      });
+              }
+          }
+          EOF
+          fi
+
+          sed -i "s/__PACKAGE_NAME__/$PACKAGE_NAME/g" "$MAIN_ACTIVITY"
+
+      - name: Verify MainActivity embedding version
+        run: |
+          MAIN_ACTIVITY=$(find android/app/src/main -name "MainActivity.kt" -o -name "MainActivity.java" | head -1)
+          echo "MainActivity path: $MAIN_ACTIVITY"
+          cat "$MAIN_ACTIVITY"
+          if grep -q "io.flutter.app" "$MAIN_ACTIVITY"; then
+            echo "ERROR: MainActivity still uses v1 embedding!"
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Release APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 7
