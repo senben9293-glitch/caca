@@ -16,12 +16,12 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
-          java-version: '21'
+          java-version: '17'
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.50.3'
+          flutter-version: '3.27.2'
           channel: 'stable'
           cache: true
 
@@ -89,13 +89,6 @@ jobs:
         run: |
           rm -f pubspec.lock
           flutter pub get
-
-      - name: Diagnose v1 embedding source
-        run: |
-          echo "=== android/ içindeki v1 referansları ==="
-          grep -rn "io.flutter.app" android/ 2>/dev/null || echo "android/ temiz"
-          echo "=== pub-cache içindeki eklenti v1 referansları ==="
-          grep -rn "io.flutter.app" ~/.pub-cache/hosted/pub.dev/*/android/ 2>/dev/null | head -30 || echo "pub-cache temiz"
 
       - name: Fix manifest to v2 embedding and add permissions
         run: |
