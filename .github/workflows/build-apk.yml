@@ -131,6 +131,47 @@ jobs:
           tree.write(manifest, encoding='utf-8', xml_declaration=True)
           EOF
 
+      - name: Force fix MainActivity to v2 embedding
+        run: |
+          MAIN_ACTIVITY=$(find android/app/src/main -name "MainActivity.kt" -o -name "MainActivity.java" | head -1)
+          if [ -z "$MAIN_ACTIVITY" ]; then
+            echo "MainActivity not found, creating..."
+            mkdir -p android/app/src/main/kotlin/com/example/sms_bot_app
+            MAIN_ACTIVITY="android/app/src/main/kotlin/com/example/sms_bot_app/MainActivity.kt"
+          fi
+
+          PACKAGE_NAME=$(grep -oP 'package\s+\K[\w.]+' "$MAIN_ACTIVITY" 2>/dev/null || echo "com.example.sms_bot_app")
+          echo "Fixing $MAIN_ACTIVITY with package $PACKAGE_NAME"
+
+          if [[ "$MAIN_ACTIVITY" == *.kt ]]; then
+            cat > "$MAIN_ACTIVITY" << EOF
+          package $PACKAGE_NAME
+
+          import io.flutter.embedding.android.FlutterActivity
+
+          class MainActivity : FlutterActivity()
+          EOF
+          else
+            cat > "$MAIN_ACTIVITY" << EOF
+          package $PACKAGE_NAME;
+
+          import io.flutter.embedding.android.FlutterActivity;
+
+          public class MainActivity extends FlutterActivity {
+          }
+          EOF
+          fi
+
+      - name: Verify MainActivity embedding version
+        run: |
+          MAIN_ACTIVITY=$(find android/app/src/main -name "MainActivity.kt" -o -name "MainActivity.java" | head -1)
+          echo "MainActivity path: $MAIN_ACTIVITY"
+          cat "$MAIN_ACTIVITY"
+          if grep -q "io.flutter.app" "$MAIN_ACTIVITY"; then
+            echo "ERROR: MainActivity still uses v1 embedding!"
+            exit 1
+          fi
+
       - name: Install dependencies
         run: flutter pub get
 
