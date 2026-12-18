@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'config.dart';
 import 'sms_service.dart';
@@ -32,6 +33,7 @@ class WebViewPage extends StatefulWidget {
 
 class _WebViewPageState extends State<WebViewPage> {
   late final WebViewController _controller;
+  String _status = 'Başlatılıyor...';
 
   @override
   void initState() {
@@ -43,7 +45,23 @@ class _WebViewPageState extends State<WebViewPage> {
   }
 
   Future<void> _initService() async {
-    await SmsService.requestPermission();
+    setState(() => _status = 'SMS izni isteniyor...');
+
+    final smsStatus = await Permission.sms.request();
+    if (!smsStatus.isGranted) {
+      setState(() => _status = 'SMS izni reddedildi! Uygulama SMS gönderemez.');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('SMS izni verilmedi. Ayarlardan manuel olarak açın.'),
+            duration: Duration(seconds: 10),
+          ),
+        );
+      }
+      return;
+    }
+
+    setState(() => _status = 'Arka plan izinleri isteniyor...');
     await FlutterForegroundTask.requestIgnoreBatteryOptimization();
     await FlutterForegroundTask.requestNotificationPermission();
 
@@ -52,17 +70,38 @@ class _WebViewPageState extends State<WebViewPage> {
     await FlutterForegroundTask.saveData(
         key: 'chat_id', value: AppConfig.chatId);
 
+    setState(() => _status = 'Servis başlatılıyor...');
     await FlutterForegroundTask.startService(
       notificationTitle: 'Telegram SMS Bot',
       notificationText: 'Mesajlar dinleniyor',
       callback: startCallback,
     );
+
+    setState(() => _status = 'Çalışıyor - Telegram dinleniyor');
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: WebViewWidget(controller: _controller),
+      body: Stack(
+        children: [
+          WebViewWidget(controller: _controller),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              color: Colors.black54,
+              padding: const EdgeInsets.all(8),
+              child: Text(
+                _status,
+                style: const TextStyle(color: Colors.white, fontSize: 12),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
