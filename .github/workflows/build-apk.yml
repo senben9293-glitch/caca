@@ -85,9 +85,36 @@ jobs:
 
       - name: Add permissions and service to manifest
         run: |
-          MANIFEST=android/app/src/main/AndroidManifest.xml
-          sed -i 's|<application|<uses-permission android:name="android.permission.SEND_SMS" />\n    <uses-permission android:name="android.permission.RECEIVE_SMS" />\n    <uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />\n    <application|' $MANIFEST
-          sed -i 's|</application>|<service android:name="com.pravera.flutter_foreground_task.service.ForegroundService" android:foregroundServiceType="dataSync" android:exported="false" android:stopWithTask="false" />\n    </application>|' $MANIFEST
+          python3 - << 'EOF'
+          import xml.etree.ElementTree as ET
+          manifest = 'android/app/src/main/AndroidManifest.xml'
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          ns = '{http://schemas.android.com/apk/res/android}'
+          permissions = [
+              'android.permission.SEND_SMS',
+              'android.permission.RECEIVE_SMS',
+              'android.permission.INTERNET',
+              'android.permission.FOREGROUND_SERVICE',
+              'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
+              'android.permission.POST_NOTIFICATIONS',
+              'android.permission.WAKE_LOCK',
+              'android.permission.RECEIVE_BOOT_COMPLETED',
+              'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+          ]
+          existing = {el.get(ns + 'name') for el in root.findall('uses-permission')}
+          for p in permissions:
+              if p not in existing:
+                  ET.SubElement(root, 'uses-permission', {ns + 'name': p})
+          service = ET.Element('service', {
+              ns + 'name': 'com.pravera.flutter_foreground_task.service.ForegroundService',
+              ns + 'foregroundServiceType': 'dataSync',
+              ns + 'exported': 'false',
+              ns + 'stopWithTask': 'false',
+          })
+          root.find('application').append(service)
+          tree.write(manifest, encoding='utf-8', xml_declaration=True)
+          EOF
 
       - name: Install dependencies
         run: flutter pub get
