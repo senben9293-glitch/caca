@@ -90,16 +90,6 @@ jobs:
           rm -f pubspec.lock
           flutter pub get
 
-      - name: Upgrade Gradle and Kotlin for foreground_task
-        run: |
-          # flutter_foreground_task 11.x requires Gradle 8.11.1+ and Kotlin 2.2.20+
-          sed -i 's|distributionUrl=.*|distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14-all.zip|' android/gradle/wrapper/gradle-wrapper.properties
-          # Update Kotlin version in settings.gradle.kts
-          sed -i 's|org.jetbrains.kotlin.android.*version.*|org.jetbrains.kotlin.android" version "2.2.20"|' android/settings.gradle.kts || true
-          # Update compileSdk and jvmTarget in app/build.gradle.kts
-          sed -i 's|compileSdk = flutter.compileSdkVersion|compileSdk = 36|' android/app/build.gradle.kts
-          sed -i 's|jvmTarget = "17"|jvmTarget = "17"|' android/app/build.gradle.kts
-
       - name: Fix manifest to v2 embedding and add permissions
         run: |
           python3 - << 'EOF'
