@@ -83,7 +83,7 @@ jobs:
       - name: Generate Android platform files
         run: flutter create --platforms=android .
 
-      - name: Add permissions and service to manifest
+      - name: Fix manifest to v2 embedding and add permissions
         run: |
           python3 - << 'EOF'
           import xml.etree.ElementTree as ET
@@ -91,6 +91,20 @@ jobs:
           tree = ET.parse(manifest)
           root = tree.getroot()
           ns = '{http://schemas.android.com/apk/res/android}'
+
+          app = root.find('application')
+          # Fix v1 embedding application name
+          app.set(ns + 'name', '${applicationName}')
+
+          # Add flutterEmbedding meta-data if missing
+          existing_meta = {el.get(ns + 'name') for el in app.findall('meta-data')}
+          if 'flutterEmbedding' not in existing_meta:
+              ET.SubElement(app, 'meta-data', {
+                  ns + 'name': 'flutterEmbedding',
+                  ns + 'value': '2',
+              })
+
+          # Add permissions
           permissions = [
               'android.permission.SEND_SMS',
               'android.permission.RECEIVE_SMS',
@@ -102,17 +116,20 @@ jobs:
               'android.permission.RECEIVE_BOOT_COMPLETED',
               'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
           ]
-          existing = {el.get(ns + 'name') for el in root.findall('uses-permission')}
+          existing_perm = {el.get(ns + 'name') for el in root.findall('uses-permission')}
           for p in permissions:
-              if p not in existing:
+              if p not in existing_perm:
                   ET.SubElement(root, 'uses-permission', {ns + 'name': p})
+
+          # Add foreground service
           service = ET.Element('service', {
               ns + 'name': 'com.pravera.flutter_foreground_task.service.ForegroundService',
               ns + 'foregroundServiceType': 'dataSync',
               ns + 'exported': 'false',
               ns + 'stopWithTask': 'false',
           })
-          root.find('application').append(service)
+          app.append(service)
+
           tree.write(manifest, encoding='utf-8', xml_declaration=True)
           EOF
 
