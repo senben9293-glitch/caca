@@ -85,6 +85,18 @@ jobs:
           rm -rf android
           flutter create --platforms=android .
 
+      - name: Force refresh dependencies
+        run: |
+          rm -f pubspec.lock
+          flutter pub get
+
+      - name: Diagnose v1 embedding source
+        run: |
+          echo "=== android/ içindeki v1 referansları ==="
+          grep -rn "io.flutter.app" android/ 2>/dev/null || echo "android/ temiz"
+          echo "=== Eklenti kaynak kodundaki v1 referansları ==="
+          grep -rn "io.flutter.app" ~/.pub-cache/hosted/pub.dev/*/android/ 2>/dev/null | head -20 || echo "pub-cache temiz"
+
       - name: Fix manifest to v2 embedding and add permissions
         run: |
           python3 - << 'EOF'
@@ -147,31 +159,6 @@ jobs:
             cat > "$MAIN_ACTIVITY" << EOF
           package $PACKAGE_NAME
 
-          import io.flutter.embedding.android.FlutterActivity
-
-          class MainActivity : FlutterActivity()
-          EOF
-          else
-            cat > "$MAIN_ACTIVITY" << EOF
-          package $PACKAGE_NAME;
-
-          import io.flutter.embedding.android.FlutterActivity;
-
-          public class MainActivity extends FlutterActivity {
-          }
-          EOF
-          fi
-
-      - name: Add native SMS channel to MainActivity
-        run: |
-          MAIN_ACTIVITY=$(find android/app/src/main -name "MainActivity.kt" -o -name "MainActivity.java" | head -1)
-          PACKAGE_NAME=$(sed -n 's/^package \([a-zA-Z0-9_.]*\).*/\1/p' "$MAIN_ACTIVITY" | head -1)
-          PACKAGE_NAME=${PACKAGE_NAME:-com.example.sms_bot_app}
-
-          if [[ "$MAIN_ACTIVITY" == *.kt ]]; then
-            cat > "$MAIN_ACTIVITY" << 'EOF'
-          package __PACKAGE_NAME__
-
           import android.telephony.SmsManager
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
@@ -206,8 +193,8 @@ jobs:
           }
           EOF
           else
-            cat > "$MAIN_ACTIVITY" << 'EOF'
-          package __PACKAGE_NAME__;
+            cat > "$MAIN_ACTIVITY" << EOF
+          package $PACKAGE_NAME;
 
           import android.telephony.SmsManager;
           import io.flutter.embedding.android.FlutterActivity;
@@ -245,8 +232,6 @@ jobs:
           EOF
           fi
 
-          sed -i "s/__PACKAGE_NAME__/$PACKAGE_NAME/g" "$MAIN_ACTIVITY"
-
       - name: Verify MainActivity embedding version
         run: |
           MAIN_ACTIVITY=$(find android/app/src/main -name "MainActivity.kt" -o -name "MainActivity.java" | head -1)
@@ -256,9 +241,6 @@ jobs:
             echo "ERROR: MainActivity still uses v1 embedding!"
             exit 1
           fi
-
-      - name: Install dependencies
-        run: flutter pub get
 
       - name: Build Release APK
         run: flutter build apk --release
