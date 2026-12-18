@@ -1,7 +1,9 @@
-import 'package:flutter_send_sms/flutter_send_sms.dart';
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 class SmsService {
+  static const MethodChannel _channel = MethodChannel('sms_bot/native');
+
   static Future<bool> requestPermission() async {
     final status = await Permission.sms.request();
     return status.isGranted;
@@ -17,9 +19,12 @@ class SmsService {
       }
     }
     try {
-      await FlutterSendSms.sendSms(phone, message);
-      print('SMS sent: $phone');
-      return true;
+      final result = await _channel.invokeMethod('sendSms', {
+        'phone': phone,
+        'message': message,
+      });
+      print('SMS sent: $phone, result: $result');
+      return result == true;
     } catch (e) {
       print('SMS send error: $e');
       return false;
