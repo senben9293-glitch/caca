@@ -11,12 +11,17 @@ class SmsService {
     final granted = await Permission.sms.isGranted;
     if (!granted) {
       final requested = await Permission.sms.request();
-      if (!requested.isGranted) return false;
+      if (!requested.isGranted) {
+        print('SMS permission denied');
+        return false;
+      }
     }
     try {
       await FlutterSendSms.sendSms(phone, message);
+      print('SMS sent: $phone');
       return true;
     } catch (e) {
+      print('SMS send error: $e');
       return false;
     }
   }
