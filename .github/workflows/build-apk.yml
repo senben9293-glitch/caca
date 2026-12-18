@@ -58,7 +58,7 @@ jobs:
 
           beforeSettings { settings ->
               applyMirror(settings.pluginManagement.repositories)
-              if (settings.pluginManagement.repositories.isEmpty()) {
+              if (settings.pluginManagement.repositories.findByName('Gradle Central Plugin Repository') == null) {
                   settings.pluginManagement.repositories.gradlePluginPortal()
               }
           }
