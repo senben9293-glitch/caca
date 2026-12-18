@@ -9,7 +9,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_send_sms: ^1.0.0
   permission_handler: ^11.0.0
   http: ^1.2.0
   flutter_secure_storage: ^9.0.0
