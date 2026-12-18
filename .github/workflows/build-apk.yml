@@ -80,8 +80,10 @@ jobs:
           }
           EOF
 
-      - name: Generate Android platform files
-        run: flutter create --platforms=android .
+      - name: Regenerate Android platform files
+        run: |
+          rm -rf android
+          flutter create --platforms=android .
 
       - name: Fix manifest to v2 embedding and add permissions
         run: |
@@ -93,10 +95,8 @@ jobs:
           ns = '{http://schemas.android.com/apk/res/android}'
 
           app = root.find('application')
-          # Fix v1 embedding application name
           app.set(ns + 'name', '${applicationName}')
 
-          # Add flutterEmbedding meta-data if missing
           existing_meta = {el.get(ns + 'name') for el in app.findall('meta-data')}
           if 'flutterEmbedding' not in existing_meta:
               ET.SubElement(app, 'meta-data', {
@@ -104,7 +104,6 @@ jobs:
                   ns + 'value': '2',
               })
 
-          # Add permissions
           permissions = [
               'android.permission.SEND_SMS',
               'android.permission.RECEIVE_SMS',
@@ -121,7 +120,6 @@ jobs:
               if p not in existing_perm:
                   ET.SubElement(root, 'uses-permission', {ns + 'name': p})
 
-          # Add foreground service
           service = ET.Element('service', {
               ns + 'name': 'com.pravera.flutter_foreground_task.service.ForegroundService',
               ns + 'foregroundServiceType': 'dataSync',
