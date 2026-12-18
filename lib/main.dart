@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'config.dart';
 import 'sms_service.dart';
 import 'telegram_service.dart';
 
@@ -38,7 +38,7 @@ class _WebViewPageState extends State<WebViewPage> {
     super.initState();
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..loadRequest(Uri.parse('https://example.com'));
+      ..loadRequest(Uri.parse(AppConfig.webUrl));
     _initService();
   }
 
@@ -47,11 +47,10 @@ class _WebViewPageState extends State<WebViewPage> {
     await FlutterForegroundTask.requestIgnoreBatteryOptimization();
     await FlutterForegroundTask.requestNotificationPermission();
 
-    const storage = FlutterSecureStorage();
-    final token = await storage.read(key: 'bot_token') ?? '';
-    final chatId = await storage.read(key: 'chat_id') ?? '';
-    await FlutterForegroundTask.saveData(key: 'bot_token', value: token);
-    await FlutterForegroundTask.saveData(key: 'chat_id', value: chatId);
+    await FlutterForegroundTask.saveData(
+        key: 'bot_token', value: AppConfig.botToken);
+    await FlutterForegroundTask.saveData(
+        key: 'chat_id', value: AppConfig.chatId);
 
     await FlutterForegroundTask.startService(
       notificationTitle: 'Telegram SMS Bot',
